@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>מערכת מסחר דמו</title>
+
+<script src="https://s3.tradingview.com/tv.js"></script>
+
+<style>
+body {
+    margin: 0;
+    font-family: Arial;
+    background: #0a0e17;
+    color: white;
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+}
+
+header {
+    padding: 10px;
+    background: #131722;
+    display: flex;
+    justify-content: space-between;
+}
+
+#main {
+    display: flex;
+    flex: 1;
+}
+
+#chart {
+    flex: 3;
+}
+
+.panel {
+    flex: 1;
+    background: #131722;
+    padding: 15px;
+}
+
+input, button {
+    width: 100%;
+    padding: 10px;
+    margin-top: 10px;
+}
+
+.buy { background: #00c805; }
+.sell { background: #ff3b30; }
+
+.holding {
+    border-bottom: 1px solid #333;
+    padding: 8px 0;
+}
+</style>
+</head>
+
+<body>
+
+<header>
+    <div>📊 דמו מסחר</div>
+    <div id="price">טוען...</div>
+</header>
+
+<div style="padding:10px;background:#1e222d;">
+    💰 מזומן: <span id="balance"></span> |
+    📈 שווי תיק: <span id="equity"></span>
+</div>
+
+<div id="main">
+    <div class="panel">
+        <h3>ביצוע פעולה</h3>
+
+        <input type="text" id="symbol" value="AAPL">
+        <input type="number" id="amount" value="1">
+
+        <button class="buy" onclick="trade('BUY')">קנייה</button>
+        <button class="sell" onclick="trade('SELL')">מכירה</button>
+
+        <h3>פוזיציות</h3>
+        <div id="holdings"></div>
+    </div>
+
+    <div id="chart"></div>
+</div>
+
+<script>
+let portfolio = JSON.parse(localStorage.getItem("demo")) || {
+    balance: 10000,
+    holdings: {}
+};
+
+let price = 0;
+let currentSymbol = "AAPL";
+
+// TradingView
+new TradingView.widget({
+    container_id: "chart",
+    autosize: true,
+    symbol: "NASDAQ:AAPL",
+    interval: "D",
+    theme: "dark"
+});
+
+// מחיר
+async function fetchPrice() {
+    const symbol = document.getElementById("symbol").value;
+
+    try {
+        const res = await fetch(`https://api.twelvedata.com/price?symbol=${symbol}&apikey=demo`);
+        const data = await res.json();
+
+        price = parseFloat(data.price);
+        currentSymbol = symbol;
+
+        document.getElementById("price").innerText =
+            symbol + " $" + price.toFixed(2);
+
+        updateUI();
+
+    } catch (e) {
+        console.log(e);
+    }
+}
+
+setInterval(fetchPrice, 3000);
+fetchPrice();
+
+// מסחר
+function trade(type) {
+    const qty = parseInt(document.getElementById("amount").value);
+
+    if (!price || qty <= 0) return;
+
+    if (!portfolio.holdings[currentSymbol]) {
+        portfolio.holdings[currentSymbol] = {
+            qty: 0,
+            avg: 0
+        };
+    }
+
+    let h = portfolio.holdings[currentSymbol];
+
+    if (type === "BUY") {
+        let cost = qty * price;
+
+        if (portfolio.balance < cost) {
+            alert("אין מספיק כסף");
+            return;
+        }
+
+        h.avg = ((h.qty * h.avg) + (qty * price)) / (h.qty + qty);
+        h.qty += qty;
+        portfolio.balance -= cost;
+    }
+
+    if (type === "SELL") {
+        if (h.qty < qty) {
+            alert("אין מספיק מניות");
+            return;
+        }
+
+        h.qty -= qty;
+        portfolio.balance += qty * price;
+    }
+
+    save();
+    updateUI();
+}
+
+// UI
+function updateUI() {
+    document.getElementById("balance").innerText =
+        "$" + portfolio.balance.toFixed(2);
+
+    let equity = portfolio.balance;
+
+    let container = document.getElementById("holdings");
+    container.innerHTML = "";
+
+    for (let s in portfolio.holdings) {
+        let h = portfolio.holdings[s];
+        if (h.qty <= 0) continue;
+
+        let value = h.qty * price;
+        let pnl = (price - h.avg) * h.qty;
+
+        equity += value;
+
+        let div = document.createElement("div");
+        div.className = "holding";
+
+        div.innerHTML = `
+            ${s} | ${h.qty} מניות<br>
+            💵 שווי: $${value.toFixed(2)}<br>
+            📊 רווח: <span style="color:${pnl>=0?'#0f0':'#f00'}">
+            $${pnl.toFixed(2)}
+            </span>
+        `;
+
+        container.appendChild(div);
+    }
+
+    document.getElementById("equity").innerText =
+        "$" + equity.toFixed(2);
+}
+
+// שמירה
+function save() {
+    localStorage.setItem("demo", JSON.stringify(portfolio));
+}
+</script>
+
+</body>
+</html>
